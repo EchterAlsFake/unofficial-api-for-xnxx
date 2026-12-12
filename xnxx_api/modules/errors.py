@@ -10,9 +10,8 @@ from base_api.modules.errors import (
 )
 
 
-
-
 __all__ = [
+    "BrowserListUnavailable",
     "RegionBlocked",
     "NotFound",
     "NetworkError",
@@ -21,3 +20,7 @@ __all__ = [
     "UnknownNetworkError",
     "DownloadFailed",
 ]
+
+
+class BrowserListUnavailable(ScraperException):
+    """XNXX browser list data is unavailable or invalid."""

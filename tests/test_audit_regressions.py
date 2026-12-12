@@ -4,16 +4,27 @@ from urllib.parse import urlsplit
 from xnxx_api import api
 
 
-def test_search_query_is_one_value():
-    client = object.__new__(api.Client)
-    client.core = object()
-    with patch.object(api, "scrape_stream") as stream:
-        client.search_videos("a&b/# 日本", pages=2)
-    urls = stream.call_args.kwargs["target_page_urls"]
-    assert len(urls) == len(set(urls)) == 2
-    for url in urls:
-        assert urlsplit(url).path.endswith(("a%26b%2F%23%20%E6%97%A5%E6%9C%AC", "/1"))
-        assert not urlsplit(url).fragment
+@pytest.mark.asyncio
+async def test_search_query_is_one_value():
+    from base_api import BaseCore, make_iterator_config
+
+    requested = []
+
+    class SearchCore(BaseCore):
+        async def fetch_text(self, url, **kwargs):
+            requested.append(url)
+            return await super().fetch_text(url, **kwargs)
+
+    async with SearchCore() as core:
+        client = api.Client(core)
+        async with client.search_videos(
+            "a&b/# 日本", pages=2, iterator_config=make_iterator_config(load_specific_sources=())
+        ) as stream:
+            videos = [r.unwrap() async for r in stream]
+        assert videos
+        assert requested[0].endswith("/search/a%26b%2F%23%20%E6%97%A5%E6%9C%AC")
+        assert all(not urlsplit(url).fragment and not urlsplit(url).query for url in requested)
+        assert len(set(requested)) == len(requested)
 
 
 @pytest.mark.asyncio
@@ -66,22 +77,11 @@ def test_zero_video_profile():
 
 @pytest.mark.asyncio
 async def test_profile_stream_closes_on_early_stop():
-    from types import SimpleNamespace
-
-    closed = []
-
-    async def source():
-        try:
-            yield SimpleNamespace(succeeded=True)
-            yield SimpleNamespace(succeeded=True)
-        finally:
-            closed.append(True)
-
-    user = api.User(
-        url="https://www.xnxx.com/pornstar/example", core=object(), total_pages_count=1
-    )
-    with patch.object(api, "scrape_stream", side_effect=lambda **kwargs: source()):
-        stream = user.videos(pages=1)
-        await anext(stream)
-        await stream.aclose()
-    assert closed == [True]
+    async with api.Client() as client:
+        user = await client.get_user("https://www.xnxx.com/pornstar/cory-chase", load_html=False)
+        stream = user.videos(pages=1, iterator_config=api.make_iterator_config(load_specific_sources=()))
+        async with stream:
+            first = (await anext(stream)).unwrap()
+            assert first.video_id and first.title
+        with pytest.raises(StopAsyncIteration):
+            await anext(stream)

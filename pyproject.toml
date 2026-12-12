@@ -1,10 +1,10 @@
 [build-system]
-requires = ["uv_build>=0.9.30"]
+requires = ["uv_build>=0.9.30,<0.14"]
 build-backend = "uv_build"
 
 [project]
 name = "unofficial-api-for-xnxx"
-version = "3.0.0"
+version = "3.1.0"
 description = "An asynchronous Python API wrapper and scraper for xnxx.com"
 readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.12"
@@ -42,6 +42,8 @@ classifiers = [
 
 [project.optional-dependencies]
 av = ["av"]
+browser = ["browser-cookie3>=0.20.1", "chromium-reader==0.1.1"]
+test = ["pytest>=8", "pytest-asyncio>=1"]
 
 [project.urls]
 Homepage = "https://github.com/EchterAlsFake/unofficial-api-for-xnxx"
@@ -58,3 +60,6 @@ packages = { find = {} }
 [tool.uv.build-backend]
 module-name = "xnxx_api"
 module-root = ""
+
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"

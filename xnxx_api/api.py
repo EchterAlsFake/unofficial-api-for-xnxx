@@ -2,7 +2,7 @@ from base_api import paginated_stream, PageInfo, validate_pagination
 from base_api.modules.pagination import linked_page
 import re
 from functools import partial
-from contextlib import aclosing
+from http.cookiejar import CookieJar
 import html
 import json
 import math
@@ -12,6 +12,7 @@ import argparse
 from urllib.parse import quote
 
 from xnxx_api.modules import errors as provider_errors
+from xnxx_api.modules.account import AccountReader, SessionCookies, VideoIds, VideoPages
 from base_api import append_url_path, profile_base_url
 from base_api.modules.provider import fetch_content, download_errors, download_hls
 from base_api.modules.logger import configure_app_logging, get_logger
@@ -29,16 +30,16 @@ from base_api import (
     DownloadConfigHLS,
     RetryPolicy,
     ScrapeResult,
+    ScrapeStream,
     media_field,
     make_iterator_config,
     is_resource_gone,
     default_on_error,
-    scrape_stream,
     get_text_safe,
 )
 
-from xnxx_api.modules.errors import (NetworkError, ProxyError, UnknownNetworkError, BotDetection, RegionBlocked,
-                                     DownloadFailed, NotFound)
+from xnxx_api.modules.errors import (RegionBlocked,
+                                     DownloadFailed)
 from xnxx_api.modules.consts import extractor_profile_json
 from xnxx_api.modules.consts import headers, REGEX_MODEL_TOTAL_VIDEO_VIEWS, extractor_html, REGEX_EXTRACT_M3U8_URL
 from xnxx_api.modules.search_filters import SearchingQuality, Mode, Length, UploadTime
@@ -320,8 +321,64 @@ class User(BaseMedia):
         return stream
 
 
+class Account:
+    """Read XNXX likes and watch history with an existing session."""
+
+    def __init__(self, core: BaseCore, cookies: SessionCookies, *, browser: str | None = None):
+        self._reader = AccountReader(core, cookies)
+        self.browser = browser
+
+    async def verify_session(self) -> None:
+        await self._reader.verify()
+
+    def clear_session(self) -> None:
+        self._reader.clear()
+        self.browser = None
+
+    def copy_session_cookies(self) -> CookieJar:
+        return self._reader.copy_cookies()
+
+    def get_liked_videos(
+        self, pages: int | str = 1, iterator_config: IteratorConfig | None = None,
+        *, start_page: int = 1, browser: str | None = None, video_ids: VideoIds | None = None,
+    ) -> ScrapeStream[Video]:
+        """Read positive votes from XNXX browser storage or supplied video IDs."""
+        validate_pagination(pages, start_page)
+        return ScrapeStream(self._videos("liked", pages, iterator_config, start_page, browser, video_ids))
+
+    def get_history(
+        self, pages: int | str = 1, iterator_config: IteratorConfig | None = None,
+        *, start_page: int = 1, browser: str | None = None, video_ids: VideoIds | None = None,
+    ) -> ScrapeStream[Video]:
+        """Read server history plus the selected browser, or an explicit list."""
+        validate_pagination(pages, start_page)
+        return ScrapeStream(self._videos("history", pages, iterator_config, start_page, browser, video_ids))
+
+    get_watch_history = get_history
+
+    async def _videos(self, kind, pages, iterator_config, start_page, browser, video_ids):
+        ids = await self._reader.ids(kind, browser or self.browser, video_ids)
+        listing = VideoPages(self._reader, ids)
+        if start_page > listing.total:
+            return
+
+        def video(*, core, **fields):
+            return Video(core=core.reader.core, **fields)
+
+        async with paginated_stream(
+            core=listing, constructor=video, page_url=listing.url,
+            item_extractor=listing.rows, pages=pages, start_page=start_page,
+            page_info=lambda content, page, rows: PageInfo(current_page=page, total_pages=listing.total),
+            iterator_config=iterator_config or make_iterator_config(load_specific_sources=()),
+        ) as stream:
+            async for result in stream:
+                yield result
+
+
 class Client:
     def __init__(self, core: BaseCore | None = None):
+        self.account: Account | None = None
+        self._owns_core = core is None
         if core is None:
             core = BaseCore()
         self.core = core
@@ -329,6 +386,22 @@ class Client:
         assert isinstance(self.core.session, AsyncSession)
         self.core.session.headers.update(headers)
         logger.debug(f"Initialized Client with: {headers}")
+
+    def get_account(self, cookies: SessionCookies, *, browser: str | None = None) -> Account:
+        self.account = Account(self.core, cookies, browser=browser)
+        return self.account
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        await self.close()
+
+    async def close(self) -> None:
+        if self.account is not None:
+            self.account.clear_session()
+        if self._owns_core:
+            await self.core.close()
 
     async def get_video(self, url, load_html: bool = True) -> Video:
         """

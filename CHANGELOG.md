@@ -1,3 +1,9 @@
+# 3.1.0
+
+- Connect a signed-in XNXX session and read Liked Videos and Watch History.
+- Import the matching browser’s XNXX lists or supply video IDs and links explicitly.
+- Use public video requests for metadata and HLS downloads. Session cookies stay on account requests.
+
 # 3.0.0
 
 Release 3.0.0
