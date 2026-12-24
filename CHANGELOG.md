@@ -1,3 +1,8 @@
+# 3.2.0 — 2026-12-24
+
+- Decode titles and author names from profile JSON. Video rows now retain `author`, `author_link`, `rating` and `video_eid` when the listing includes them.
+- Requires `eaf-base-api>=5.1.0`.
+
 # 3.1.0
 
 - Connect a signed-in XNXX session and read Liked Videos and Watch History.

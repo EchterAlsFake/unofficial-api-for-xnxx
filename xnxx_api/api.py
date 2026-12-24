@@ -77,6 +77,7 @@ class Video(BaseMedia):
     # Optional
     video_id: str | None = None
     video_eid: str | None = None
+    author_link: str | None = None
     preview_video_url: str | None = None
     rating: str | None = None
     max_quality: str | None = None

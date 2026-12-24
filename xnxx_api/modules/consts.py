@@ -1,3 +1,4 @@
+import html
 import json
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
@@ -40,14 +41,24 @@ def extractor_profile_json(content: str, base_url: str = "https://www.xnxx.com")
             if not isinstance(video_key, str) or not video_key:
                 continue
             url = urlunsplit(parsed._replace(path="/video-" + video_key + "/" + parts[-1], fragment=""))
+        title = item.get("tf") or item.get("t")
         results.append({
             "url": url,
             "video_id": str(item["id"]) if item.get("id") is not None else None,
-            "title": item.get("tf") or item.get("t"),
+            "title": html.unescape(str(title)) if title is not None else None,
             "thumbnail": item.get("i"),
             "length": item.get("d"),
             "views": str(item["n"]) if item.get("n") is not None else None,
         })
+        row = results[-1]
+        if item.get("pn"):
+            row["author"] = html.unescape(str(item["pn"])).strip()
+        if item.get("pu"):
+            row["author_link"] = urljoin(base_url, item["pu"])
+        if item.get("r") is not None:
+            row["rating"] = str(item["r"])
+        if item.get("eid"):
+            row["video_eid"] = str(item["eid"])
     return results
 
 
